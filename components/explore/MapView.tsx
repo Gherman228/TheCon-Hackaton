@@ -1,140 +1,141 @@
 import { useRouter } from 'expo-router';
 import { Star } from 'lucide-react-native';
-import React from 'react';
-import { Dimensions, Image, StyleSheet, Text, View } from 'react-native';
-import MapView, { Callout, Marker } from 'react-native-maps';
+import React, { useMemo } from 'react';
+import { Dimensions, StyleSheet, View } from 'react-native';
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 
-// Luăm dimensiunile ecranului pentru a seta harta full-screen
-const { width, height } = Dimensions.get('window');
+// IMPORTURI LOCALE
+import { useTheme } from '../../app/context/ThemeContext';
+// Dimensiuni pentru a stabili înălțimea hărții
+const { width } = Dimensions.get('window');
 
-interface MapViewProps {
-  locations: any[];
+// --- Tipul de Locație (Tipizat pentru a rezolva erorile cu ExploreScreen) ---
+interface LocationType {
+    id: string;
+    name: string;
+    address: string;
+    rating: number;
+    image_url: string;
+    // FIX: Aceste proprietăți sunt cele mapate de ExploreScreen
+    latitude: number; 
+    longitude: number;
 }
 
-export default function NativeMapView({ locations }: MapViewProps) {
-  const router = useRouter();
+// --- Componenta Principală ---
 
-  // Calculăm regiunea inițială (Centrul României aproximativ)
-  // Sau luăm prima locație din listă dacă există
-  const initialRegion = {
-    latitude: locations.length > 0 ? locations[0].coordinates.lat : 45.9432,
-    longitude: locations.length > 0 ? locations[0].coordinates.long : 24.9668,
-    latitudeDelta: 5, // Zoom level (cu cât mai mare numărul, cu atât mai "departe")
-    longitudeDelta: 5,
-  };
+export default function MobileMapView({ locations }: { locations: LocationType[] }) {
+    const router = useRouter();
+    const { colors } = useTheme();
 
-  return (
-    <View style={styles.container}>
-      <MapView
-        style={styles.map}
-        initialRegion={initialRegion}
-        showsUserLocation={true} // Arată punctul albastru unde ești tu (cere permisiuni)
-        // provider={PROVIDER_GOOGLE} // Decomentează dacă vrei Google Maps pe iOS obligatoriu
-      >
-        {locations.map((location) => (
-          <Marker
-            key={location.id}
-            coordinate={{
-              latitude: location.coordinates.lat,
-              longitude: location.coordinates.long,
-            }}
-            // Poți pune o culoare custom la pin
-            pinColor="#ef4444" 
-          >
-            {/* Callout este "Popup-ul" care apare la click */}
-            <Callout 
-                tooltip // Tooltip true ne lasă să stilizăm complet balonul
-                onPress={() => router.push({
-                    pathname: "/location/[id]",
-                    params: { id: location.id }
-                })}
+    // Calculează centrul hărții bazat pe locații (logica ta originală)
+    const initialRegion = useMemo(() => {
+        if (locations.length === 0) {
+            // București default
+            return {
+                latitude: 44.4268, 
+                longitude: 26.1025,
+                latitudeDelta: 0.0922,
+                longitudeDelta: 0.0421,
+            };
+        }
+
+        // Folosim LocationType (care are latitude/longitude garantate)
+        const validLocations = locations.filter(loc => loc.latitude && loc.longitude);
+        if (validLocations.length === 0) {
+            // Fallback dacă nu sunt coordonate valide (latitude și longitude ar trebui să fie numere)
+            return {
+                latitude: 44.4268, 
+                longitude: 26.1025,
+                latitudeDelta: 0.0922,
+                longitudeDelta: 0.0421,
+            };
+        }
+
+        const avgLat = validLocations.reduce((sum, loc) => sum + loc.latitude, 0) / validLocations.length;
+        const avgLng = validLocations.reduce((sum, loc) => sum + loc.longitude, 0) / validLocations.length;
+
+        // Calculăm delta mică pentru a centra bine pe grup
+        return {
+            latitude: avgLat,
+            longitude: avgLng,
+            latitudeDelta: 0.05, // Zoom decent
+            longitudeDelta: 0.05,
+        };
+    }, [locations]);
+
+
+    const handleMarkerClick = (locationId: string) => {
+        // Navigare către pagina de detalii folosind Expo Router
+        router.push(`/location/${locationId}`);
+    };
+
+    return (
+        <View style={styles.mapContainer}>
+            <MapView 
+                provider={PROVIDER_GOOGLE} // Asigură Google Maps pe Android
+                style={[styles.map, { borderColor: colors.border }]}
+                initialRegion={initialRegion}
+                showsUserLocation={true}
+                showsMyLocationButton={true}
+                // Aplicații de hartă pe mobil nu au nevoie de tema direct pe hartă
             >
-              <View style={styles.calloutContainer}>
-                {/* Imaginea în Callout */}
-                <Image 
-                    source={{ uri: location.image_url }} 
-                    style={styles.calloutImage}
-                    resizeMode="cover"
-                />
-                
-                <View style={styles.calloutContent}>
-                    <Text style={styles.title} numberOfLines={1}>{location.name}</Text>
-                    
-                    {/* Rating Row */}
-                    <View style={styles.ratingRow}>
-                        <Star size={12} color="#f59e0b" fill="#f59e0b" />
-                        <Text style={styles.ratingText}>{location.rating}</Text>
-                    </View>
+                {/* Markerii Locațiilor */}
+                {locations.map((location) => {
+                    // Verificarea este tehnic necesară, deși tipul le garantează
+                    if (!location.latitude || !location.longitude) return null;
 
-                    <Text style={styles.address} numberOfLines={1}>
-                        Apasa pentru detalii
-                    </Text>
-                </View>
-              </View>
-            </Callout>
-          </Marker>
-        ))}
-      </MapView>
-    </View>
-  );
+                    return (
+                        <Marker 
+                            key={location.id}
+                            coordinate={{ latitude: location.latitude, longitude: location.longitude }}
+                            onPress={() => handleMarkerClick(location.id)}
+                        >
+                            {/* Folosim Callout/Marker custom pentru a simula Popup-ul */}
+                            <View style={[styles.customMarker, { backgroundColor: colors.accent }]}>
+                                <Star color="#fff" size={12} fill="#fff" />
+                            </View>
+
+                            {/* MapView.Callout ar putea fi folosit aici pentru o interacțiune mai complexă */}
+                        </Marker>
+                    );
+                })}
+            </MapView>
+        </View>
+    );
 }
+
+// --- StyleSheet Adaptat ---
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    borderRadius: 24,
-    overflow: 'hidden',
-    marginTop: 10,
-  },
-  map: {
-    width: '100%',
-    height: '100%', // Sau o înălțime fixă, ex: 500
-    minHeight: 500,
-  },
-  // Stiluri pentru Popup (Callout)
-  calloutContainer: {
-    width: 200,
-    backgroundColor: 'white',
-    borderRadius: 12,
-    padding: 8,
-    // Umbre pentru a arăta bine pe hartă
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-    elevation: 5,
-    marginBottom: 5, // Spațiu față de pin
-  },
-  calloutImage: {
-    width: '100%',
-    height: 100,
-    borderRadius: 8,
-    marginBottom: 8,
-    backgroundColor: '#e2e8f0', // Placeholder color
-  },
-  calloutContent: {
-    gap: 4,
-  },
-  title: {
-    fontWeight: 'bold',
-    fontSize: 14,
-    color: '#1e293b',
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  ratingText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#1e293b',
-  },
-  address: {
-    fontSize: 10,
-    color: '#0d9488', // Teal color
-    marginTop: 2,
-    fontStyle: 'italic',
-  }
+    mapContainer: {
+        width: '100%',
+        height: 500, // Înălțime fixă pentru hartă
+        borderRadius: 24,
+        overflow: 'hidden',
+        marginTop: 10,
+        marginBottom: 20,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 6,
+        elevation: 6,
+    },
+    map: {
+        width: '100%',
+        height: '100%',
+        borderWidth: 1, // Folosim border pentru temă
+    },
+    
+    // Stil pentru Custom Marker (care înlocuiește iconița roșie Leaflet)
+    customMarker: {
+        padding: 6,
+        borderRadius: 15,
+        borderWidth: 2,
+        borderColor: '#fff',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.3,
+        shadowRadius: 2,
+        elevation: 3,
+    }
 });
